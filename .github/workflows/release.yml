@@ -15,6 +15,10 @@ on:
         description: Private source repository
         required: false
 
+concurrency:
+  group: release-${{ github.event.client_payload.tag || inputs.tag }}
+  cancel-in-progress: false
+
 jobs:
   metadata:
     runs-on: ubuntu-latest
@@ -76,7 +80,7 @@ jobs:
           path: artifacts/*
           if-no-files-found: error
 
-  draft:
+  publish:
     needs: [metadata, build]
     runs-on: ubuntu-latest
     permissions:
@@ -89,16 +93,46 @@ jobs:
       - name: Regenerate combined checksums
         working-directory: artifacts
         run: find . -maxdepth 1 -type f ! -name SHA256SUMS -printf '%f\n' | sort | xargs sha256sum > SHA256SUMS
-      - name: Create draft release
+      - name: Publish verified release assets
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ needs.metadata.outputs.tag }}
           SOURCE_REF: ${{ needs.metadata.outputs.ref }}
         run: |
-          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            [[ "$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)" == true ]] || exit 1
+          if release=$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,body); then
+            if ! jq -e --arg line "Source commit: $SOURCE_REF" '.body | split("\n") | index($line) != null' <<< "$release" > /dev/null; then
+              echo "::error::Release $RELEASE_TAG belongs to a different or unknown source commit."
+              exit 1
+            fi
+            if [[ $(jq -r .isDraft <<< "$release") == false ]]; then
+              echo "Release $RELEASE_TAG is already published."
+              exit 0
+            fi
           else
             printf 'Free native database browser with table structure, data previews and read-only MCP. Built-in AI chat and SQL workbench have been removed.\n\nExisting installations can update through their normal updater. Connections and encrypted credentials are preserved; a configuration backup is created before the first write. See the repository README for migration and rollback details.\n\nSource commit: %s\n' "$SOURCE_REF" > release-notes.md
             gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --draft --title "BaseDeck $RELEASE_TAG" --notes-file release-notes.md
           fi
           gh release upload "$RELEASE_TAG" artifacts/* --repo "$GITHUB_REPOSITORY" --clobber
+          gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --draft=false
+
+  sync:
+    needs: [metadata, publish]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          repository: ${{ needs.metadata.outputs.source_repository }}
+          token: ${{ secrets.BASEDECK_SOURCE_REPO_TOKEN }}
+          ref: ${{ needs.metadata.outputs.ref }}
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - name: Sync published release to the website
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.metadata.outputs.tag }}
+        run: |
+          gh api "/repos/$GITHUB_REPOSITORY/releases/tags/$RELEASE_TAG" > release.json
+          node scripts/sync-release-metadata.mjs release.json

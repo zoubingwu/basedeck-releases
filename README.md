@@ -34,7 +34,7 @@ Version 0.34.0 replaces the desktop runtime with Go and MyGo native UI. It remov
 
 For rollback, quit the app, reinstall the previous release and restore the configuration backup if needed. Do not run both runtimes against the same configuration concurrently.
 
-Release builds are first uploaded as drafts. Publishing a verified draft is a separate action; do not point old clients at an incomplete release.
+One release run builds and verifies all three platform packages, uploads them, publishes the GitHub Release and syncs the website. If website sync fails, rerun the failed job.
 
 BaseDeck currently supports MySQL, TiDB, PostgreSQL, SQLite, BigQuery, and Cloudflare D1.
 
