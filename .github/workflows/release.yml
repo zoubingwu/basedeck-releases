@@ -98,7 +98,7 @@ jobs:
           if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             [[ "$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)" == true ]] || exit 1
           else
-            printf 'Native database browser with table structure, data previews and read-only MCP. Built-in AI chat and SQL workbench have been removed.\n\nExisting installations can update through their normal updater. Connections, encrypted credentials and license activations are preserved; a configuration backup is created before the first write. See the repository README for migration and rollback details.\n\nSource commit: %s\n' "$SOURCE_REF" > release-notes.md
+            printf 'Free native database browser with table structure, data previews and read-only MCP. Built-in AI chat and SQL workbench have been removed.\n\nExisting installations can update through their normal updater. Connections and encrypted credentials are preserved; a configuration backup is created before the first write. See the repository README for migration and rollback details.\n\nSource commit: %s\n' "$SOURCE_REF" > release-notes.md
             gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --draft --title "BaseDeck $RELEASE_TAG" --notes-file release-notes.md
           fi
           gh release upload "$RELEASE_TAG" artifacts/* --repo "$GITHUB_REPOSITORY" --clobber
