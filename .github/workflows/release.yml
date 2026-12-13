@@ -50,6 +50,8 @@ jobs:
           - {os: macos-latest, target: darwin/arm64, artifact: macos-arm64}
           - {os: macos-latest, target: darwin/amd64, artifact: macos-x64}
           - {os: windows-latest, target: windows/amd64, artifact: windows-x64}
+          - {os: ubuntu-24.04, target: linux/amd64, artifact: linux-x64}
+          - {os: ubuntu-24.04-arm, target: linux/arm64, artifact: linux-arm64}
     runs-on: ${{ matrix.os }}
     permissions:
       contents: read
@@ -74,10 +76,26 @@ jobs:
           RELEASE_TAG: ${{ needs.metadata.outputs.tag }}
         run: go run ./cmd/package-release -platform ${{ matrix.target }}
       - run: go run ./cmd/verify-release -platform ${{ matrix.target }}
+      - name: Verify per-user Linux installation
+        if: runner.os == 'Linux'
+        env:
+          RELEASE_TAG: ${{ needs.metadata.outputs.tag }}
+        run: |
+          export HOME="$RUNNER_TEMP/basedeck-home"
+          mkdir -p "$HOME"
+          sh artifacts/install.sh artifacts/basedeck-*-linux-*.tar.gz
+          test "$("$HOME/.local/bin/basedeck" --version)" = "${RELEASE_TAG#v}"
+          test -s "$HOME/.local/share/applications/basedeck.desktop"
+          # Both architectures generate the same installer. Publish one copy.
+          if [[ "${{ matrix.target }}" == linux/arm64 ]]; then
+            mv artifacts/install.sh "$RUNNER_TEMP/"
+          fi
       - uses: actions/upload-artifact@v6
         with:
           name: ${{ matrix.artifact }}
-          path: artifacts/*
+          path: |
+            artifacts/*
+            !artifacts/SHA256SUMS
           if-no-files-found: error
 
   publish:
@@ -109,7 +127,7 @@ jobs:
               exit 0
             fi
           else
-            printf 'Free native database browser with table structure, data previews and read-only MCP. Built-in AI chat and SQL workbench have been removed.\n\nExisting installations can update through their normal updater. Connections and encrypted credentials are preserved; a configuration backup is created before the first write. See the repository README for migration and rollback details.\n\nSource commit: %s\n' "$SOURCE_REF" > release-notes.md
+            printf 'Free native database browser for macOS, Windows and Linux with table structure, data previews and read-only MCP. Built-in AI chat and SQL workbench have been removed.\n\nExisting installations can update through their normal updater. Connections and encrypted credentials are preserved; a configuration backup is created before the first write. See the repository README for migration and rollback details.\n\nSource commit: %s\n' "$SOURCE_REF" > release-notes.md
             gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --draft --title "BaseDeck $RELEASE_TAG" --notes-file release-notes.md
           fi
           gh release upload "$RELEASE_TAG" artifacts/* --repo "$GITHUB_REPOSITORY" --clobber
